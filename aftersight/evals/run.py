@@ -24,9 +24,12 @@ def save_version(store: Store, spec: EvaluatorSpec, judge=None) -> str:
 
 
 def run_set(store: Store, set_name: str, specs: list[EvaluatorSpec],
-            judge=None, on_result=None) -> list[Result]:
+            judge_for=None, on_result=None) -> list[Result]:
+    """`judge_for(spec)` gives the judge for each judge evaluator, so files that
+    name different backends each get their own."""
     results = []
     for spec in specs:
+        judge = judge_for(spec) if judge_for and spec.kind == "judge" else None
         save_version(store, spec, judge)
         for case in store.cases(set_name):
             result = evaluate(spec, case, load_run(store, case.run_id), judge)

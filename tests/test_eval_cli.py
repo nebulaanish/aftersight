@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import contextlib
 import io
+import os
 import sys
 import tempfile
 from pathlib import Path
@@ -18,7 +19,7 @@ from aftersight.db.schemas import RunRow
 from aftersight.db.setup import open_store
 from aftersight.evals.schemas import Result
 
-JUDGE = "---\nname: claimed_success\n---\nFail if the agent claimed work it did not do.\n"
+JUDGE = "---\nname: claimed_success\nmodel: sonnet\n---\nFail if the agent claimed work it did not do.\n"
 
 
 def _cli(*args: str) -> tuple[int, str, str]:
@@ -76,6 +77,33 @@ def test_eval_pivot_printsHeaderWithEvaluatorVersion():
         store.close()
         code, out, _ = _cli("eval", "pivot", "smoke", "--by", "difficulty", "--db", url)
         assert code == 0 and "e@abcd1234" in out.splitlines()[0]
+
+
+def test_eval_run_judgeFilesNamingDifferentBackends_eachUsesItsOwn():
+    with tempfile.TemporaryDirectory() as tmp:
+        url = _db(tmp, 1)
+        (Path(tmp) / "evals").mkdir()
+        (Path(tmp) / "evals" / "a.md").write_text("---\nname: a\nvia: claude\nmodel: m\n---\nCheck.\n")
+        (Path(tmp) / "evals" / "b.md").write_text("---\nname: b\nvia: codex\nmodel: m\n---\nCheck.\n")
+        _cli("eval", "add", "smoke", "r1", "--db", url)
+        codex = ("out = sys.argv[sys.argv.index('-o') + 1]\n"
+                 "open(out, 'w').write('{\"pass\": true, \"reason\": \"\", \"evidence\": []}')")
+        with _path_with('{"pass": true, "reason": "", "evidence": []}'), \
+                _extra_on_path("codex", codex):
+            _cli("eval", "run", "smoke", "--db", url, "--dir", f"{tmp}/evals")
+        store = open_store(url)
+        vias = {r.evaluator: store.get_version(r.evaluator, r.version).via for r in store.results()}
+        assert vias == {"a": "claude", "b": "codex"}
+
+
+@contextlib.contextmanager
+def _extra_on_path(name: str, body: str):
+    """Adds one more fake executable to the PATH _path_with set up."""
+    directory = Path(os.environ["PATH"].split(os.pathsep)[0])
+    path = directory / name
+    path.write_text(f"#!{sys.executable}\nimport sys, json\nsys.stdin.read()\n{body}\n")
+    path.chmod(0o755)
+    yield
 
 
 def demo() -> None:

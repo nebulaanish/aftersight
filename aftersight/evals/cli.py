@@ -30,14 +30,19 @@ def _specs(args, name: str | None = None):
     return specs
 
 
-def _judge(args, specs):
-    """A judge only when a judge evaluator needs one; a file's `via:` is the default."""
+def _judge_for(args):
+    """One judge per evaluator: --via/--model win, else the file's `via:`/`model:`.
+    Judges are built once per backend and model."""
     from aftersight.evals.judge import get_judge
 
-    judges = [s for s in specs if s.kind == "judge"]
-    if not judges:
-        return None
-    return get_judge(args.via or judges[0].via, args.model)
+    made = {}
+
+    def judge_for(spec):
+        key = (args.via or spec.via, args.model or spec.model)
+        if key not in made:
+            made[key] = get_judge(*key)
+        return made[key]
+    return judge_for
 
 
 def _show_value(value) -> str:
@@ -138,14 +143,14 @@ def cmd_run(args, store) -> int:
     specs = _specs(args, args.evaluator)
     if not specs:
         return _err(f"no evaluators found in {_evals_dir(args)}")
-    judge = _judge(args, specs)
+    judge_for = _judge_for(args)
 
     def show(result) -> None:
         verdict = f"error: {result.error}" if result.error else _show_value(result.value)
         print(f"{result.run_id}  {result.evaluator}@{result.version} {verdict} "
               f"{result.reason}".rstrip())
 
-    results = run_set(store, args.set, specs, judge, on_result=show)
+    results = run_set(store, args.set, specs, judge_for, on_result=show)
     errors = sum(r.error is not None for r in results)
     print(f"{len(results)} result(s), {errors} error(s)")
     return 0
@@ -182,7 +187,8 @@ def cmd_check(args, store) -> int:
     specs = _specs(args, args.evaluator)
     if not specs:
         return _err(f"no evaluator named {args.evaluator} in {_evals_dir(args)}")
-    outcome = check(store, specs[0], _judge(args, specs), verify=args.verify)
+    judge = _judge_for(args)(specs[0]) if specs[0].kind == "judge" else None
+    outcome = check(store, specs[0], judge, verify=args.verify)
     print(outcome.message)
     for run_id in outcome.wrong:
         print(f"  wrong on {run_id}")
