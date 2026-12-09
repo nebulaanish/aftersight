@@ -20,17 +20,24 @@ class TelemetryHandler(logging.Handler):
     def emit(self, record: logging.LogRecord) -> None:
         if record.name.startswith("aftersight"):
             return
-        if self.run.finalized:
+        # The run current where the record was logged, so concurrent runs stay
+        # apart; `self.run` is the fallback for threads with no run of their own.
+        from aftersight.run import api
+
+        run = api._run.get()
+        if run is None or run.finalized:
+            run = self.run
+        if run.finalized:
             return
         payload = {"level": record.levelname, "logger": record.name,
                    "message": record.getMessage()}
         if record.exc_info:
             payload["text"] = self.format(record)
-            self.run.sink.emit(EventType.ERROR, record.name, status="error",
+            run.sink.emit(EventType.ERROR, record.name, status="error",
                                error_type=record.exc_info[0].__name__,
                                error=str(record.exc_info[1]), text=payload["text"])
             return
-        self.run.sink.emit(EventType.LOG, record.name,
+        run.sink.emit(EventType.LOG, record.name,
                            status=record.levelname.lower(), **payload)
 
 

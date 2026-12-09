@@ -109,13 +109,23 @@ def _duration_ms(span: ReadableSpan) -> int:
 
 
 class TelemetrySpanProcessor(SpanProcessor):
+    """Each span goes to the run that was current where it started, so a server
+    with one run per request never mixes them. `self.run` is only the fallback
+    for spans started where no run is current, such as a bare thread."""
+
     def __init__(self, run):
         self.run = run
         self._container_seq: dict[int, int] = {}
+        self._span_run: dict[int, object] = {}
 
     def retarget(self, run) -> None:
         self.run = run
-        self._container_seq.clear()
+
+    def _current_run(self):
+        from aftersight.run import api
+
+        run = api._run.get()
+        return run if run is not None and not run.finalized else self.run
 
     def _parent_seq(self, span: ReadableSpan) -> int | None:
         """An OTel parent if there is one, otherwise the enclosing explicit
@@ -129,9 +139,10 @@ class TelemetrySpanProcessor(SpanProcessor):
 
     def on_start(self, span, parent_context=None) -> None:
         try:
+            run = self._span_run[span.context.span_id] = self._current_run()
             if not _declared_container(span):
                 return
-            event = self.run.sink.emit(
+            event = run.sink.emit(
                 EventType.AGENT_START, span.name, parent_seq=self._parent_seq(span)
             )
             self._container_seq[span.context.span_id] = event.seq
@@ -140,11 +151,12 @@ class TelemetrySpanProcessor(SpanProcessor):
 
     def on_end(self, span: ReadableSpan) -> None:
         try:
-            self._emit(span)
+            run = self._span_run.pop(span.context.span_id, None) or self._current_run()
+            self._emit(span, run)
         except Exception as exc:  # noqa: BLE001 (never break the traced app)
             log_debug(f"on_end failed for {span.name}: {exc}")
 
-    def _emit(self, span: ReadableSpan) -> None:
+    def _emit(self, span: ReadableSpan, run) -> None:
         kind = _kind(span)
         parent_seq = self._parent_seq(span)
         failed = span.status is not None and span.status.status_code is StatusCode.ERROR
@@ -152,7 +164,7 @@ class TelemetrySpanProcessor(SpanProcessor):
 
         if kind == "llm":
             text, messages = _prompt(span)
-            call = self.run.sink.emit(
+            call = run.sink.emit(
                 EventType.LLM_PROMPT,
                 span.name,
                 parent_seq=parent_seq,
@@ -162,7 +174,7 @@ class TelemetrySpanProcessor(SpanProcessor):
                 text=text,
                 model=_attr(span, *constants.MODEL_ATTRS),
             )
-            self.run.sink.emit(
+            run.sink.emit(
                 EventType.LLM_RESPONSE,
                 span.name,
                 parent_seq=call.seq,
@@ -176,7 +188,7 @@ class TelemetrySpanProcessor(SpanProcessor):
             )
         elif kind == "tool":
             name = str(_attr(span, *constants.TOOL_NAME_ATTRS) or span.name)
-            call = self.run.sink.emit(
+            call = run.sink.emit(
                 EventType.TOOL_CALL,
                 name,
                 parent_seq=parent_seq,
@@ -186,7 +198,7 @@ class TelemetrySpanProcessor(SpanProcessor):
                 else None,
             )
             if failed:
-                self.run.sink.emit(
+                run.sink.emit(
                     EventType.TOOL_ERROR,
                     name,
                     parent_seq=call.seq,
@@ -196,7 +208,7 @@ class TelemetrySpanProcessor(SpanProcessor):
                     error=message or "",
                 )
             else:
-                self.run.sink.emit(
+                run.sink.emit(
                     EventType.TOOL_RESULT,
                     name,
                     parent_seq=call.seq,
@@ -207,13 +219,13 @@ class TelemetrySpanProcessor(SpanProcessor):
         else:
             seq = self._container_seq.pop(span.context.span_id, None)
             if seq is None:
-                seq = self.run.sink.emit(
+                seq = run.sink.emit(
                     EventType.AGENT_START,
                     span.name,
                     parent_seq=parent_seq,
                     ts=(span.start_time or 0) / 1e9,
                 ).seq
-            self.run.sink.emit(
+            run.sink.emit(
                 EventType.AGENT_END,
                 span.name,
                 parent_seq=parent_seq,
@@ -221,7 +233,7 @@ class TelemetrySpanProcessor(SpanProcessor):
                 dur_ms=_duration_ms(span),
             )
             if failed and seq is not None:
-                self.run.sink.emit(
+                run.sink.emit(
                     EventType.ERROR,
                     span.name,
                     parent_seq=seq,
