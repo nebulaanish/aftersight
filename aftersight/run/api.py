@@ -13,6 +13,7 @@ import functools
 import inspect
 import sys
 import time
+import weakref
 from contextlib import contextmanager
 from pathlib import Path
 from typing import Any
@@ -26,6 +27,21 @@ _run: contextvars.ContextVar["Run | None"] = contextvars.ContextVar(
     "aftersight_run", default=None)
 _parent: contextvars.ContextVar["int | None"] = contextvars.ContextVar(
     "aftersight_parent", default=None)
+
+# Weak, so a server starting a run per request does not keep every one alive.
+_open_runs: "weakref.WeakSet[Run]" = weakref.WeakSet()
+_hooked = False
+
+
+def resolve() -> "Run | None":
+    """The run something belongs to: the one current in this context, else the
+    only run open in the process. With several open and none current (a pool
+    thread in a server) there is no right answer, so None: drop, never guess."""
+    run = _run.get()
+    if run is not None and not run.finalized:
+        return run
+    open_runs = [r for r in list(_open_runs) if not r.finalized]
+    return open_runs[0] if len(open_runs) == 1 else None
 
 
 class _Disabled:
@@ -73,9 +89,9 @@ def start(session_id: str | None = None, *, tags: tuple[str, ...] = (), **kwargs
         return _Disabled()
 
     _run.set(run)
+    _open_runs.add(run)
     _install(run, cfg)
-    atexit.register(run.finalize)
-    _hook_excepthook(run)
+    _hook_process()
     return run
 
 
@@ -88,12 +104,25 @@ def _install(run: Run, cfg) -> None:
         stdlog.setup_logging(run, cfg.log_level)
 
 
-def _hook_excepthook(run: Run) -> None:
-    """An unhandled exception is the failure most worth having in the trace."""
+def _finalize_open() -> None:
+    for run in list(_open_runs):
+        run.finalize()
+
+
+def _hook_process() -> None:
+    """Once per process, not once per run: per-request runs would otherwise
+    stack atexit entries and excepthook wrappers without bound."""
+    global _hooked
+    if _hooked:
+        return
+    _hooked = True
+    atexit.register(_finalize_open)
     previous = sys.excepthook
 
     def hook(exc_type, exc, tb):
-        if not run.finalized and not getattr(exc, "_aftersight_logged", False):
+        # The unhandled exception is the failure most worth having in the trace.
+        run = resolve()
+        if run is not None and not getattr(exc, "_aftersight_logged", False):
             run.sink.emit(EventType.ERROR, exc_type.__name__, status="error",
                           error_type=exc_type.__name__, error=str(exc))
         previous(exc_type, exc, tb)
@@ -104,8 +133,11 @@ def _hook_excepthook(run: Run) -> None:
 @contextmanager
 def span(name: str, kind: str = "agent", **fields: Any):
     """A step worth seeing in the transcript. `kind` is "agent" or "tool"."""
-    run = _run.get()
-    if run is None or run.finalized:
+    run = resolve()
+    if run is None and any(not r.finalized for r in list(_open_runs)):
+        yield _NullSpan()  # several runs open, none of them ours to guess
+        return
+    if run is None:
         run = start()
         if isinstance(run, _Disabled):
             yield _NullSpan()
@@ -198,8 +230,8 @@ def _args(fn, args, kwargs) -> dict:
 
 
 def log(message: str, level: str = "INFO", **fields: Any) -> None:
-    run = _run.get()
-    if run is None or run.finalized:
+    run = resolve()
+    if run is None:
         return
     run.sink.emit(EventType.LOG, fields.pop("logger", "app"), status=level.lower(),
                   parent_seq=_parent.get(), level=level.upper(), message=message, **fields)

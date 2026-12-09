@@ -15,19 +15,16 @@ from aftersight.constants import EventType
 class TelemetryHandler(logging.Handler):
     def __init__(self, run, level: int = logging.WARNING):
         super().__init__(level)
-        self.run = run
 
     def emit(self, record: logging.LogRecord) -> None:
         if record.name.startswith("aftersight"):
             return
         # The run current where the record was logged, so concurrent runs stay
-        # apart; `self.run` is the fallback for threads with no run of their own.
+        # apart. None when that is ambiguous: the record is dropped, not misfiled.
         from aftersight.run import api
 
-        run = api._run.get()
-        if run is None or run.finalized:
-            run = self.run
-        if run.finalized:
+        run = api.resolve()
+        if run is None:
             return
         payload = {"level": record.levelname, "logger": record.name,
                    "message": record.getMessage()}
@@ -48,7 +45,6 @@ def setup_logging(run, level: int = logging.WARNING) -> "TelemetryHandler":
     """One handler per process, re-pointed on a second run rather than stacked."""
     global _HANDLER
     if _HANDLER is not None:
-        _HANDLER.run = run
         _HANDLER.setLevel(level)
         return _HANDLER
     _HANDLER = TelemetryHandler(run, level)
