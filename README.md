@@ -121,14 +121,37 @@ comparison.
 
 ## Local by default
 
-Aftersight itself makes no network requests and does not upload telemetry.
-Payload redaction is enabled by default, and the run folder is added to
-`.gitignore` when it is first created.
+Aftersight itself makes no network requests and does not upload telemetry,
+unless you point it at a database of your own (below). Payload redaction is
+enabled by default, and the run folder is added to `.gitignore` when it is
+first created.
 
 If the application already has an OpenTelemetry exporter, that exporter may
-still send its own spans. Aftersight can run in production, but local disk can
-disappear with an ephemeral, replaced or failed host, so it should not be the
-only durable production record.
+still send its own spans.
+
+## Production
+
+Local disk disappears with an ephemeral or replaced host, so production runs
+go to a database you own. A team points every service at the same one.
+
+```bash
+pip install "aftersight[postgres]"
+export AFTERSIGHT_DB=postgresql://user:pass@host/db
+aftersight db setup              # once: creates the "aftersight" schema
+```
+
+With `AFTERSIGHT_DB` set, every run is also written to the database from a
+background thread. A slow or unreachable database never blocks or breaks the
+app: events are dropped and counted instead. Set `AFTERSIGHT_SERVICE` to tell
+services apart. `sqlite:///path/to/file.db` works too, for trying it on one
+machine.
+
+To debug a production run, bring it back as plain files and hand it to your
+coding agent like any other run:
+
+```bash
+aftersight pull <run_id>         # or: aftersight pull --failed --since 24h
+```
 
 ## Documentation
 

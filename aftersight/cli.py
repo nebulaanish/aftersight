@@ -1,7 +1,9 @@
-"""Two commands. Anything else `rg` and `jq` already do better.
+"""A few commands. Anything else `rg` and `jq` already do better.
 
     aftersight run python my_agent.py     # record, no code change
     aftersight skill                      # teach your coding agent to read it
+    aftersight db setup                   # create the tables in AFTERSIGHT_DB
+    aftersight pull <run_id>              # a production run, as plain files
 """
 
 from __future__ import annotations
@@ -12,6 +14,7 @@ import shutil
 import subprocess
 import sys
 import tempfile
+import time
 from pathlib import Path
 from urllib.parse import urlsplit, urlunsplit
 
@@ -103,6 +106,44 @@ def cmd_db_setup(args: argparse.Namespace) -> int:
     return 0
 
 
+def _since(value: str) -> float:
+    unit = {"h": 3600, "d": 86400}.get(value[-1:])
+    if unit is None or not value[:-1].isdigit():
+        raise argparse.ArgumentTypeError("use a number of hours or days, like 24h or 7d")
+    return time.time() - int(value[:-1]) * unit
+
+
+def cmd_pull(args: argparse.Namespace) -> int:
+    """Writes stored runs into the telemetry root as plain files."""
+    if not args.run_id and not args.failed:
+        print("aftersight: name a run id, or pass --failed", file=sys.stderr)
+        return 2
+    url = _db_url(args)
+    if not url:
+        return 2
+    from aftersight.db.setup import open_store
+    from aftersight.pull import pull_run
+
+    try:
+        store = open_store(url)
+    except (ValueError, ImportError) as exc:
+        print(f"aftersight: {exc}", file=sys.stderr)
+        return 2
+    try:
+        ids = [args.run_id] if args.run_id else [
+            r.run_id for r in store.list_runs(status="failed", since=args.since)]
+        if not ids:
+            print("no failed runs in that window")
+        for run_id in ids:
+            print(f"pulled {pull_run(store, run_id, Path(args.root))}/outline.md")
+    except LookupError as exc:
+        print(f"aftersight: no run {exc} in the database", file=sys.stderr)
+        return 2
+    finally:
+        store.close()
+    return 0
+
+
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(prog="aftersight", description=__doc__)
     sub = parser.add_subparsers(dest="cmd", required=True)
@@ -122,6 +163,16 @@ def main(argv: list[str] | None = None) -> int:
     setup = db_sub.add_parser("setup", help="create the aftersight schema and tables")
     setup.add_argument("--db", help=f"database URL (default ${constants.ENV_DB})")
     setup.set_defaults(func=cmd_db_setup)
+
+    pull = sub.add_parser("pull", help="write runs from the database into .runs/")
+    pull.add_argument("run_id", nargs="?", help="the run to pull")
+    pull.add_argument("--failed", action="store_true", help="pull every failed run")
+    pull.add_argument("--since", type=_since, default=_since("24h"),
+                      help="with --failed: how far back, like 24h or 7d (default 24h)")
+    pull.add_argument("--db", help=f"database URL (default ${constants.ENV_DB})")
+    pull.add_argument("--root", default=os.environ.get(constants.ENV_ROOT, constants.DEFAULT_ROOT),
+                      help="telemetry root (default .runs)")
+    pull.set_defaults(func=cmd_pull)
 
     args = parser.parse_args(argv)
     return args.func(args)
