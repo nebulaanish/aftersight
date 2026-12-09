@@ -132,3 +132,13 @@ DB_SCHEMA = "aftersight"
 SCHEMA_VERSION = 1
 SQLITE_PREFIX = "sqlite:///"
 POSTGRES_PREFIXES = ("postgresql://", "postgres://")
+
+# Background database writer. Bounded so a dead database costs telemetry,
+# never memory or request latency.
+DB_QUEUE_MAX = 10_000
+DB_BATCH_EVENTS = 500
+DB_FLUSH_SEC = 1.0
+DB_RETRY_START_SEC = 0.5
+DB_RETRY_MAX_SEC = 30.0
+DB_FINAL_FLUSH_SEC = 5.0
+DB_DROP_WARN_EVERY_SEC = 60.0
