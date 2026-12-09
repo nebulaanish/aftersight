@@ -85,6 +85,14 @@ def test_upsert_run_existingId_updatesEndFields():
             assert store.get_run("r1").status == "ok"
 
 
+def test_upsert_run_resumedLater_keepsFirstStartedAt():
+    with _stores() as stores:
+        for store in stores:
+            store.upsert_run(_run("r1", 1.0))
+            store.upsert_run(_run("r1", 9.0))
+            assert store.get_run("r1").started_at == 1.0
+
+
 def demo() -> None:
     for name, case in sorted(globals().items()):
         if name.startswith("test_"):

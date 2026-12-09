@@ -52,7 +52,9 @@ UPSERT_RUN = (
     f"INSERT INTO {{t}}runs ({', '.join(RUN_COLUMNS)}) "
     f"VALUES ({', '.join('?' for _ in RUN_COLUMNS)}) "
     f"ON CONFLICT (run_id) DO UPDATE SET "
-    + ", ".join(f"{c} = excluded.{c}" for c in RUN_COLUMNS if c != "run_id")
+    # started_at is kept: a resumed session's later attempt must not move it.
+    + ", ".join(f"{c} = excluded.{c}" for c in RUN_COLUMNS
+                if c not in ("run_id", "started_at"))
 )
 EVENT_COLUMNS = ("run_id", "seq", "attempt", "ts", "type", "name", "parent_seq",
                  "status", "dur_ms", "payload")
