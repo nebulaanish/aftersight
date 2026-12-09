@@ -4,6 +4,7 @@
     aftersight skill                      # teach your coding agent to read it
     aftersight db setup                   # create the tables in AFTERSIGHT_DB
     aftersight pull <run_id>              # a production run, as plain files
+    aftersight eval ...                   # sets, evaluators, labels, drift check
 """
 
 from __future__ import annotations
@@ -186,6 +187,9 @@ def main(argv: list[str] | None = None) -> int:
     pull.add_argument("--root", default=os.environ.get(constants.ENV_ROOT, constants.DEFAULT_ROOT),
                       help="telemetry root (default .runs)")
     pull.set_defaults(func=cmd_pull)
+
+    from aftersight.evals.cli import register
+    register(sub)
 
     args = parser.parse_args(argv)
     return args.func(args)

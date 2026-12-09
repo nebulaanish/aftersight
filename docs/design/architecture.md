@@ -85,6 +85,16 @@ aftersight/
     sql.py             SQL shared by both stores, numbered migrations
     sqlite.py          SqliteStore (stdlib)
 
+  evals/               eval sets, evaluators, judges, pivot, drift check
+    schemas.py         Case, Result, Label, EvaluatorVersion, Accepted, Score, RunView
+    evaluators.py      discover evals/, version by content, evaluate
+    judge.py           claude / codex / api judges, prompt and answer parsing
+    cases.py           add, propose, columns, suggestions
+    run.py             run evaluators over a set
+    pivot.py           group by a column, aggregate per evaluator
+    guard.py           human truth, agreement, the drift check
+    cli.py             aftersight eval ...
+
   integrations/
     otel.py            SpanProcessor + setup_tracing(); reads the dialect tables
     stdlog.py          logging.Handler bridge (WARNING+ by default)
