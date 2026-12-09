@@ -77,6 +77,16 @@ class Run:
             attempt_banner(self.attempt, datetime.now(), os.getpid(), resume_seq),
             crash_marker(previous[-1].attempt, previous[-1].ts) if crashed else None)
         self._trace = TraceWriter(self.dir)
+        self._db = None
+        if config.db:
+            try:
+                from aftersight.db.writer import get_writer
+                self._db = get_writer(config.db)
+                self._db.submit_run(self._run_row(meta))
+                self.sink.add_writer(self._db)  # first, so it sees payloads before blob spill
+            except Exception as exc:  # noqa: BLE001 (a bad database URL must not stop the agent)
+                log_error(f"database recording disabled: {exc}")
+                self._db = None
         self.sink.add_writer(BlobWriter(self.dir, config.blob_max_bytes,
                                         config.blob_preview_lines))
         self.sink.add_writer(self._transcript)
@@ -118,6 +128,33 @@ class Run:
             "attempts": attempts,
         })
 
+    def _run_row(self, meta: dict, summary: dict | None = None, status: str = "running"):
+        from aftersight.db.schemas import RunRow
+
+        row = RunRow(run_id=self.run_id, session_id=self.session_id,
+                     service=self.config.service, started_at=self._started,
+                     status=status, framework=meta.get("framework"),
+                     model=meta.get("model"), task=meta.get("task"))
+        if summary is not None:
+            row.ended_at = time.time()
+            row.cost_usd = summary.get("cost", {}).get("cost_usd", 0) or 0
+            row.llm_calls = summary.get("llm_calls", 0)
+            row.tool_calls = summary.get("tool_calls", 0)
+            row.errors = len(summary.get("errors", []))
+            row.dropped_events = self._db.dropped(self.run_id)
+        return row
+
+    def _record_end(self, summary: dict, status: str) -> None:
+        if self._db is None:
+            return
+        try:
+            self._db.submit_run(self._run_row(store.read_meta(self.dir), summary, status))
+            if not self._db.flush(constants.DB_FINAL_FLUSH_SEC):
+                log_error("database writer did not finish within "
+                          f"{constants.DB_FINAL_FLUSH_SEC:g}s; some events may be missing")
+        except Exception as exc:  # noqa: BLE001
+            log_error(f"could not record run end in the database: {exc}")
+
     @property
     def artifacts(self) -> Path:
         return self.dir / constants.ARTIFACTS_DIR
@@ -140,6 +177,7 @@ class Run:
                            errors=len(summary.get("errors", [])))
             summary = analytics.write(self.dir)
             outline.write(self.dir, summary)
+            self._record_end(summary, status)
             store.update_index(self.root, summary)
             meta = store.read_meta(self.dir)
             if meta.get("attempts"):

@@ -12,6 +12,7 @@ import queue
 import threading
 import time
 from collections import defaultdict
+from dataclasses import replace
 
 from aftersight import constants
 from aftersight.db.schemas import RunRow, Store
@@ -33,7 +34,9 @@ class DbWriter:
         threading.Thread(target=self._loop, name="aftersight-db", daemon=True).start()
 
     def __call__(self, event: Event) -> None:
-        self._put(event, event.run_id)
+        # A copy: later writers (BlobWriter) change the payload in place, and the
+        # database keeps the full text inline.
+        self._put(replace(event, payload=dict(event.payload)), event.run_id)
 
     def submit_run(self, row: RunRow) -> None:
         self._put(row, row.run_id)
