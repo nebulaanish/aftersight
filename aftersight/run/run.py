@@ -13,6 +13,7 @@ import subprocess
 import sys
 import time
 import uuid
+from functools import cache
 from datetime import datetime
 from pathlib import Path
 from typing import Any
@@ -29,6 +30,7 @@ from aftersight.writers.trace import TraceWriter, read_events
 from aftersight.writers.transcript import TranscriptWriter, attempt_banner, crash_marker
 
 
+@cache  # ponytail: once per process; a server starts a run per request
 def _git() -> dict[str, Any]:
     try:
         out = subprocess.run(["git", "rev-parse", "--short", "HEAD"], capture_output=True,
@@ -110,7 +112,7 @@ class Run:
             "platform": sys.platform,
             "cwd": os.getcwd(),
             "argv": sys.argv,
-            "git": existing.get("git") or _git(),
+            "git": existing.get("git") or dict(_git()),
             "tags": list(tags) or existing.get("tags", []),
             **{k: v for k, v in meta.items() if v is not None},
             "attempts": attempts,
