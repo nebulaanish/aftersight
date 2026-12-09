@@ -66,7 +66,9 @@ class Run:
 
         self.attempt = (previous[-1].attempt + 1) if previous else 1
         resume_seq = previous[-1].seq if previous else 0
-        crashed = bool(previous) and previous[-1].type != EventType.RUN_END
+        crashed = bool(previous) and not any(
+            e.type == EventType.RUN_END and e.attempt == previous[-1].attempt
+            for e in previous)
 
         self.sink = EventSink(self.run_id, self.attempt, start_seq=resume_seq,
                               redact_payloads=config.redact)
