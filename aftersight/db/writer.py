@@ -8,7 +8,6 @@ blocks or raises in the host app.
 
 from __future__ import annotations
 
-import atexit
 import json
 import queue
 import threading
@@ -186,11 +185,18 @@ _WRITERS_LOCK = threading.Lock()
 
 
 def get_writer(url: str) -> DbWriter:
-    """One writer per process per database, flushed at exit. Never connects."""
+    """One writer per process per database. Never connects."""
     with _WRITERS_LOCK:
         if url not in _WRITERS:
             from aftersight.db.setup import open_store
 
-            _WRITERS[url] = writer = DbWriter(lambda: open_store(url))
-            atexit.register(writer.flush)
+            _WRITERS[url] = DbWriter(lambda: open_store(url))
         return _WRITERS[url]
+
+
+def flush_all() -> None:
+    """Called at exit by the run API, after the open runs are finalized."""
+    with _WRITERS_LOCK:
+        writers = list(_WRITERS.values())
+    for writer in writers:
+        writer.flush()

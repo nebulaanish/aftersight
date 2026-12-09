@@ -105,8 +105,12 @@ def _install(run: Run, cfg) -> None:
 
 
 def _finalize_open() -> None:
+    """At exit: end every open run, then flush the database writers, in that
+    order, so the end rows are written before the process goes."""
     for run in list(_open_runs):
         run.finalize()
+    from aftersight.db.writer import flush_all
+    flush_all()
 
 
 def _hook_process() -> None:
