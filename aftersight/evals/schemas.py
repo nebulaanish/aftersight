@@ -6,6 +6,8 @@ from collections.abc import Callable
 from dataclasses import dataclass, field
 from pathlib import Path
 
+from aftersight.events.schemas import Event
+
 
 @dataclass
 class Case:
@@ -78,3 +80,23 @@ class EvaluatorSpec:
     fn: Callable | None = None
     instruction: str | None = None
     via: str | None = None
+
+
+@dataclass
+class RunView:
+    """What an evaluator sees of a run."""
+
+    events: list[Event]
+    meta: dict
+
+    @property
+    def transcript(self) -> str:
+        """The run as `agent.logs` shows it, rendered from its events."""
+        from aftersight.writers.transcript import format_event
+
+        lines, previous = [], None
+        for event in self.events:
+            text = format_event(event, 0.0 if previous is None else event.ts - previous)
+            previous = event.ts
+            lines.append(text + ("\n" if "\n" in text else ""))
+        return "\n".join(lines)
