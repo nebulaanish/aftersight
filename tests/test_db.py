@@ -13,6 +13,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 
 from aftersight.db.schemas import RunRow
 from aftersight.db.sqlite import SqliteStore
+from aftersight.evals.schemas import Case, EvaluatorVersion, Result
 from aftersight.events.schemas import Event
 
 
@@ -91,6 +92,40 @@ def test_upsert_run_resumedLater_keepsFirstStartedAt():
             store.upsert_run(_run("r1", 1.0))
             store.upsert_run(_run("r1", 9.0))
             assert store.get_run("r1").started_at == 1.0
+
+
+def test_update_case_acceptSuggestion_movesValueIntoColumns():
+    with _stores() as stores:
+        for store in stores:
+            store.upsert_run(_run("r1"))
+            store.add_case(Case("s", "r1", {}, {"d": {"value": "hard", "by": "claude:x"}}, "me", 1.0))
+            case = store.cases("s")[0]
+            case.columns["d"] = case.suggested.pop("d")["value"]
+            store.update_case(case)
+            stored = store.cases("s")[0]
+            assert stored.columns == {"d": "hard"} and stored.suggested == {}
+
+
+def test_save_version_sameVersionTwice_keepsFirst():
+    with _stores() as stores:
+        for store in stores:
+            store.save_version(EvaluatorVersion("e", "v1", "judge", "a", "claude", "m", 1.0))
+            store.save_version(EvaluatorVersion("e", "v1", "judge", "b", "claude", "m", 2.0))
+            assert store.get_version("e", "v1").source == "a"
+
+
+def test_results_roundTrip_keepsEvidenceList():
+    with _stores() as stores:
+        for store in stores:
+            store.add_result(Result("r1", "e", "v1", False, "why", [3, 5], None, None, 1.0))
+            assert store.results("e")[0].evidence == [3, 5]
+
+
+def test_rejected_afterReject_containsRun():
+    with _stores() as stores:
+        for store in stores:
+            store.reject_case("s", "r9")
+            assert store.rejected("s") == {"r9"}
 
 
 def demo() -> None:

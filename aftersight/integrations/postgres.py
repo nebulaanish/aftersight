@@ -7,13 +7,11 @@ user a production app connects as often may not create schemas.
 
 from __future__ import annotations
 
-import json
 import threading
+from typing import Any
 
 from aftersight import constants
 from aftersight.db import sql
-from aftersight.db.schemas import RUN_COLUMNS, RunRow
-from aftersight.events.schemas import Event
 
 try:
     import psycopg
@@ -24,7 +22,7 @@ except ImportError:  # pragma: no cover
 INSTALL_HINT = 'Postgres support needs: pip install "aftersight[postgres]"'
 
 
-class PostgresStore:
+class PostgresStore(sql.SqlStore):
     def __init__(self, conninfo: str):
         if not _AVAILABLE:
             raise ImportError(INSTALL_HINT)
@@ -59,34 +57,20 @@ class PostgresStore:
         with self._lock:
             self._conn.execute(f"DROP SCHEMA IF EXISTS {constants.DB_SCHEMA} CASCADE")
 
-    def upsert_run(self, row: RunRow) -> None:
+    def _execute(self, query: str, params: tuple | list = ()) -> None:
         with self._lock:
-            self._conn.execute(self._q(sql.UPSERT_RUN),
-                               tuple(getattr(row, c) for c in RUN_COLUMNS))
+            self._conn.execute(query, params)
 
-    def insert_events(self, events: list[Event]) -> None:
-        rows = [(e.run_id, e.seq, e.attempt, e.ts, e.type, e.name, e.parent_seq,
-                 e.status, e.dur_ms, json.dumps(e.payload)) for e in events]
+    def _executemany(self, query: str, rows: list) -> None:
         with self._lock, self._conn.transaction(), self._conn.cursor() as cur:
-            cur.executemany(self._q(sql.UPSERT_EVENT), rows)
+            cur.executemany(query, rows)
 
-    def get_run(self, run_id: str) -> RunRow | None:
+    def _fetch(self, query: str, params: tuple | list = ()) -> list[tuple]:
         with self._lock:
-            row = self._conn.execute(self._q(sql.GET_RUN), (run_id,)).fetchone()
-        return RunRow(*row) if row else None
+            return self._conn.execute(query, params).fetchall()
 
-    def list_runs(self, *, status: str | None = None, since: float | None = None,
-                  service: str | None = None, limit: int = 100) -> list[RunRow]:
-        query, params = sql.list_runs_query(status, since, service, limit)
-        with self._lock:
-            rows = self._conn.execute(self._q(query), params).fetchall()
-        return [RunRow(*r) for r in rows]
-
-    def read_events(self, run_id: str) -> list[Event]:
-        with self._lock:
-            rows = self._conn.execute(self._q(sql.READ_EVENTS), (run_id,)).fetchall()
-        # psycopg decodes jsonb to Python objects already.
-        return [Event(*r[:9], payload=r[9]) for r in rows]
+    def _decode(self, value: Any) -> Any:
+        return value  # psycopg decodes json columns already
 
     def close(self) -> None:
         with self._lock:
