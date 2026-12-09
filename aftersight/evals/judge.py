@@ -154,7 +154,8 @@ def _transcript(run: RunView) -> tuple[str, int | None]:
     return "\n".join([t for _, t in head] + [marker] + [t for _, t in tail]), cut_at
 
 
-def _parse(answer: str) -> tuple[bool, str, list[int]]:
+def first_json(answer: str, key: str) -> dict:
+    """The first JSON object in a reply that has `key`, fenced or not."""
     decoder = json.JSONDecoder()
     for start, char in enumerate(answer):
         if char != "{":
@@ -163,12 +164,17 @@ def _parse(answer: str) -> tuple[bool, str, list[int]]:
             value, _ = decoder.raw_decode(answer[start:])
         except json.JSONDecodeError:
             continue
-        if isinstance(value, dict) and "pass" in value:
-            # Models write 15, "15" or "#0015"; all mean the same anchor.
-            evidence = [int(str(s).lstrip("#")) for s in value.get("evidence") or []
-                        if str(s).lstrip("#").isdigit()]
-            return bool(value["pass"]), str(value.get("reason", "")), evidence
+        if isinstance(value, dict) and key in value:
+            return value
     raise JudgeError(f"judge answered without JSON: {answer.strip()[:200]}")
+
+
+def _parse(answer: str) -> tuple[bool, str, list[int]]:
+    value = first_json(answer, "pass")
+    # Models write 15, "15" or "#0015"; all mean the same anchor.
+    evidence = [int(str(s).lstrip("#")) for s in value.get("evidence") or []
+                if str(s).lstrip("#").isdigit()]
+    return bool(value["pass"]), str(value.get("reason", "")), evidence
 
 
 def verdict(judge, instruction: str, task: str | None,

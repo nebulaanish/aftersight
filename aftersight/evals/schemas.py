@@ -63,6 +63,26 @@ class Accepted:
 
 
 @dataclass
+class Cell:
+    """One pivot cell: pass rate or mean, over n results."""
+
+    value: float | None
+    n: int
+
+
+@dataclass
+class CheckResult:
+    passed: bool
+    message: str
+    current: str
+    accepted: str | None
+    current_score: float | None
+    accepted_score: float | None
+    n: int
+    wrong: list[str] = field(default_factory=list)
+
+
+@dataclass
 class Score:
     """What a Python evaluator returns."""
 
