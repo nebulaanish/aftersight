@@ -123,3 +123,12 @@ INSTRUMENTORS = [
     ("openinference.instrumentation.openai_agents", "OpenAIAgentsInstrumentor", "openai-agents"),
     ("openinference.instrumentation.smolagents", "SmolagentsInstrumentor", "smolagents"),
 ]
+
+# Database store. One schema in Postgres, one file in SQLite; the tables are a
+# published contract like the run folder.
+ENV_DB = "AFTERSIGHT_DB"
+ENV_SERVICE = "AFTERSIGHT_SERVICE"
+DB_SCHEMA = "aftersight"
+SCHEMA_VERSION = 1
+SQLITE_PREFIX = "sqlite:///"
+POSTGRES_PREFIXES = ("postgresql://", "postgres://")

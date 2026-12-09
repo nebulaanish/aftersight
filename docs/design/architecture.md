@@ -22,10 +22,14 @@ Where each kind of code lives. This is binding: a file in the wrong folder is a 
 - **Utilities only in `utils.py`.** Logging, redaction and formatting helpers
   that know nothing about runs or events. Anything that knows about a run
   belongs to the module that owns that concept.
-- **Disk writes only in `writers/` and `run/store.py`.** No `open()` / `Path.write_*` elsewhere.
+- **Disk and database writes only in `writers/`, `run/store.py` and the store
+  implementations** (`db/sqlite.py`, `integrations/postgres.py`). No `open()` /
+  `Path.write_*` elsewhere.
 - **Optional dependencies only in `integrations/`.** The core never imports opentelemetry.
 - **Never raise into the host app.** Every public entry point catches, logs via `utils`, and continues. Broken telemetry must not break an agent run.
-- **No ABC until there is a second implementation.** There is one storage backend: the filesystem.
+- **No ABC until there is a second implementation.** The database store has two
+  (SQLite and Postgres), so `db/schemas.py` defines a `Store` protocol. Run
+  folders have one backend, the filesystem, and no interface.
 - **Integrations are idempotent.** A tracer provider cannot have a processor
   removed, so a second `start()` re-points the installed one instead of stacking
   another.
@@ -75,6 +79,11 @@ aftersight/
     trace.py           trace.jsonl  one event per line; the source of truth
     outline.py         outline.md   folded map, regenerated at finalize
     analytics.py       analytics.json  status, timings, per-agent cost, errors
+
+  db/                  optional database store, picked by AFTERSIGHT_DB
+    schemas.py         RunRow, Store protocol
+    sql.py             SQL shared by both stores, numbered migrations
+    sqlite.py          SqliteStore (stdlib)
 
   integrations/
     otel.py            SpanProcessor + setup_tracing(); reads the dialect tables
