@@ -36,7 +36,8 @@ class PostgresStore:
         return cls(url)
 
     def _q(self, query: str) -> str:
-        return query.format(t=f"{constants.DB_SCHEMA}.", json="JSONB").replace("?", "%s")
+        # json, not jsonb: it keeps key order, so a pulled run matches the local one.
+        return query.format(t=f"{constants.DB_SCHEMA}.", json="JSON").replace("?", "%s")
 
     def setup(self) -> None:
         with self._lock, self._conn.transaction():
