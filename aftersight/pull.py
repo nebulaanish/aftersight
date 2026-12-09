@@ -19,12 +19,20 @@ from aftersight.writers.trace import TraceWriter
 from aftersight.writers.transcript import TranscriptWriter, attempt_banner
 
 
-def pull_run(store: Store, run_id: str, root: Path) -> Path:
+def pull_run(store: Store, run_id: str, root: Path, *, force: bool = False) -> Path:
+    """Raises LookupError for an unknown run, ValueError for an id that is not a
+    plain folder name, and FileExistsError rather than replace a run recorded on
+    this machine (its artifacts and git details are not in the database)."""
+    if not run_id or run_id in (".", "..") or Path(run_id).name != run_id:
+        raise ValueError(f"not a run id: {run_id!r}")
     row = store.get_run(run_id)
     if row is None:
         raise LookupError(run_id)
     root = run_store.ensure_root(Path(root))
     run_dir = run_store.runs_dir(root) / run_id
+    if run_dir.exists() and not force and \
+            run_store.read_meta(run_dir).get("source") != "database":
+        raise FileExistsError(run_dir)
     shutil.rmtree(run_dir, ignore_errors=True)
 
     blobs = BlobWriter(run_dir, constants.DEFAULT_BLOB_MAX_BYTES,

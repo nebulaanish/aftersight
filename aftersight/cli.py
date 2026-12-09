@@ -99,8 +99,8 @@ def cmd_db_setup(args: argparse.Namespace) -> int:
         store = open_store(url)
         store.setup()
         store.close()
-    except (ValueError, ImportError) as exc:
-        print(f"aftersight: {exc}", file=sys.stderr)
+    except Exception as exc:  # noqa: BLE001 (any failure here is the user's to fix)
+        print(f"aftersight: cannot set up the database: {exc}", file=sys.stderr)
         return 2
     print(f'set up schema "{constants.DB_SCHEMA}" in {_safe_url(url)}')
     return 0
@@ -126,8 +126,8 @@ def cmd_pull(args: argparse.Namespace) -> int:
 
     try:
         store = open_store(url)
-    except (ValueError, ImportError) as exc:
-        print(f"aftersight: {exc}", file=sys.stderr)
+    except Exception as exc:  # noqa: BLE001
+        print(f"aftersight: cannot reach the database: {exc}", file=sys.stderr)
         return 2
     try:
         ids = [args.run_id] if args.run_id else [
@@ -135,9 +135,20 @@ def cmd_pull(args: argparse.Namespace) -> int:
         if not ids:
             print("no failed runs in that window")
         for run_id in ids:
-            print(f"pulled {pull_run(store, run_id, Path(args.root))}/outline.md")
+            print(f"pulled {pull_run(store, run_id, Path(args.root), force=args.force)}/outline.md")
     except LookupError as exc:
         print(f"aftersight: no run {exc} in the database", file=sys.stderr)
+        return 2
+    except FileExistsError as exc:
+        print(f"aftersight: {exc} was recorded on this machine; pass --force to "
+              "replace it with the database copy", file=sys.stderr)
+        return 2
+    except ValueError as exc:
+        print(f"aftersight: {exc}", file=sys.stderr)
+        return 2
+    except Exception as exc:  # noqa: BLE001
+        print(f"aftersight: cannot read the database: {exc}. If the tables are "
+              "missing, run `aftersight db setup`", file=sys.stderr)
         return 2
     finally:
         store.close()
@@ -169,6 +180,8 @@ def main(argv: list[str] | None = None) -> int:
     pull.add_argument("--failed", action="store_true", help="pull every failed run")
     pull.add_argument("--since", type=_since, default=_since("24h"),
                       help="with --failed: how far back, like 24h or 7d (default 24h)")
+    pull.add_argument("--force", action="store_true",
+                      help="replace a run folder recorded on this machine")
     pull.add_argument("--db", help=f"database URL (default ${constants.ENV_DB})")
     pull.add_argument("--root", default=os.environ.get(constants.ENV_ROOT, constants.DEFAULT_ROOT),
                       help="telemetry root (default .runs)")
