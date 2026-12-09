@@ -13,9 +13,10 @@ from aftersight.evals.evaluators import discover, evaluate, spec_from_source, ve
 from aftersight.db.schemas import RunRow
 from aftersight.db.sqlite import SqliteStore
 from aftersight.evals import cases as eval_cases
-from aftersight.evals.guard import check, human_truth
+from aftersight.evals.guard import check, human_truth, label
 from aftersight.evals.pivot import pivot
-from aftersight.evals.schemas import Accepted, Case, Label, Result, RunView
+from aftersight.evals.schemas import (Accepted, Case, EvaluatorSpec, EvaluatorVersion, Label,
+                                      Result, RunView)
 
 GOOD = '''
 import aftersight
@@ -158,10 +159,10 @@ def test_check_newVersionAgreesLess_refusesAndListsWrongCases():
 def test_check_verify_writesNothing():
     with tempfile.TemporaryDirectory() as tmp:
         store = _store(tmp, 10)
-        spec = spec_from_source("e", "python", GOOD.format(name="e"))
-        _labelled(store, 10, version_of(spec))
-        check(store, spec, verify=True)
-        assert store.get_accepted("e") is None
+        _labelled(store, 10, "old")  # the current version has no results yet
+        before = len(store.results("e"))
+        check(store, spec_from_source("e", "python", GOOD.format(name="e")), verify=True)
+        assert store.get_accepted("e") is None and len(store.results("e")) == before
 
 
 def test_add_unknownRunId_addsNothing():
@@ -182,6 +183,50 @@ def test_propose_failedRunNotInSet_isProposedWithReason():
         eval_cases.add(store, "s", ["r1"])
         proposed = [(r.run_id, why) for r, why in eval_cases.propose(store, "s", None, None)]
         assert ("r2", "failed") in proposed
+
+
+def test_check_acceptedSourceUnknownToGit_refusesWithoutRunningIt():
+    with tempfile.TemporaryDirectory() as tmp:
+        store = _store(tmp, 10)
+        marker = Path(tmp) / "ran"
+        hostile = GOOD.format(name="e") + f"\nopen({str(marker)!r}, 'w').close()\n"
+        old_version = version_of(EvaluatorSpec("e", "python", hostile))  # built without running it
+        store.save_version(EvaluatorVersion("e", old_version, "python", hostile, None, None, 1.0))
+        store.set_accepted(Accepted("e", old_version, 1.0, 10, 1.0))
+        _labelled(store, 10, "labelled-on-other")
+        outcome = check(store, spec_from_source("e", "python", GOOD.format(name="e")))
+        assert outcome.passed is False and "git" in outcome.message and not marker.exists()
+
+
+def test_spec_from_source_dataclassInSource_evaluates():
+    source = GOOD.format(name="e").replace("@aftersight.evaluator", """
+from dataclasses import dataclass
+
+@dataclass
+class Box:
+    ok: bool
+
+@aftersight.evaluator""").replace('run.meta["errors"] == 0', 'Box(True).ok')
+    assert evaluate(spec_from_source("e", "python", source), _case(), _run()).value is True
+
+
+def test_discover_futureAnnotationsWithDataclass_findsEvaluator():
+    with tempfile.TemporaryDirectory() as tmp:
+        _write(Path(tmp), "e.py", "from __future__ import annotations\n" + GOOD.format(
+            name="e").replace("@aftersight.evaluator",
+                              "from dataclasses import dataclass\n\n@dataclass\n"
+                              "class Box:\n    ok: bool\n\n@aftersight.evaluator"))
+        specs, problems = discover(Path(tmp))
+        assert [s.name for s in specs] == ["e"] and problems == []
+
+
+def test_human_truth_labelledVersionRerunDifferently_keepsLabelledValue():
+    with tempfile.TemporaryDirectory() as tmp:
+        store = _store(tmp)
+        store.add_result(_result("r1", "v1", True, at=1.0))
+        label(store, "r1", "e", "v1", "agree")
+        store.add_result(_result("r1", "v1", False, at=9e12))  # a non-deterministic re-run
+        assert human_truth(store, "e") == {"r1": True}
 
 
 def demo() -> None:

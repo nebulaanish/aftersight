@@ -51,6 +51,7 @@ class Label:
     verdict: str  # "agree" or "disagree"
     author: str
     created_at: float
+    value: bool | None = None  # the verdict labelled, so a later re-run cannot move it
 
 
 @dataclass
@@ -100,6 +101,7 @@ class EvaluatorSpec:
     fn: Callable | None = None
     instruction: str | None = None
     via: str | None = None
+    model: str | None = None
 
 
 @dataclass

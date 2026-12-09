@@ -6,6 +6,7 @@ and stored by version so an old one can be re-run by the drift check.
 from __future__ import annotations
 
 import hashlib
+import sys
 import importlib.util
 import time
 import types
@@ -45,7 +46,8 @@ def parse_judge(text: str) -> tuple[dict, str]:
 def _judge_spec(source: str, path: Path | None, fallback: str) -> EvaluatorSpec:
     meta, body = parse_judge(source)
     return EvaluatorSpec(name=meta.get("name") or fallback, kind="judge", source=source,
-                         path=path, instruction=body, via=meta.get("via") or None)
+                         path=path, instruction=body, via=meta.get("via") or None,
+                         model=meta.get("model") or None)
 
 
 def discover(directory: Path) -> tuple[list[EvaluatorSpec], list[str]]:
@@ -60,6 +62,7 @@ def discover(directory: Path) -> tuple[list[EvaluatorSpec], list[str]]:
                 loader = importlib.util.spec_from_file_location(
                     f"aftersight_evals_{path.stem}_{digest}", path)
                 module = importlib.util.module_from_spec(loader)
+                sys.modules[loader.name] = module  # dataclasses look their module up here
                 loader.loader.exec_module(module)
                 found = _python_specs(module, path.read_text(), path)
                 if not found:
@@ -75,7 +78,10 @@ def spec_from_source(name: str, kind: str, source: str) -> EvaluatorSpec:
     if kind == "judge":
         return _judge_spec(source, None, name)
     module = types.ModuleType(f"aftersight_evals_stored_{name}")
-    exec(compile(source, f"<stored evaluator {name}>", "exec"), module.__dict__)  # noqa: S102 (the user's own evaluator code)
+    sys.modules[module.__name__] = module  # dataclasses look their module up here
+    # dont_inherit: this file's `from __future__ import annotations` must not leak in.
+    exec(compile(source, f"<stored evaluator {name}>", "exec", dont_inherit=True),  # noqa: S102
+         module.__dict__)
     for spec in _python_specs(module, source, None):
         if spec.name == name:
             return spec

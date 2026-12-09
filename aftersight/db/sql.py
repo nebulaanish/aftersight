@@ -93,7 +93,8 @@ MIGRATIONS: list[str] = [
         version TEXT NOT NULL,
         verdict TEXT NOT NULL,
         author TEXT NOT NULL,
-        created_at DOUBLE PRECISION NOT NULL
+        created_at DOUBLE PRECISION NOT NULL,
+        value {json}
     );
     CREATE TABLE IF NOT EXISTS {t}accepted (
         evaluator TEXT PRIMARY KEY,
@@ -243,13 +244,14 @@ class SqlStore:
                        r[6], r[7], r[8]) for r in rows]
 
     def add_label(self, label: Label) -> None:
-        self._execute(self._q(_insert("labels", LABEL_COLUMNS)),
-                      tuple(getattr(label, c) for c in LABEL_COLUMNS))
+        values = [getattr(label, c) for c in LABEL_COLUMNS]
+        values[-1] = json.dumps(label.value)
+        self._execute(self._q(_insert("labels", LABEL_COLUMNS)), tuple(values))
 
     def labels(self, evaluator: str) -> list[Label]:
         rows = self._fetch(self._q(_select("labels", LABEL_COLUMNS) +
                                    " WHERE evaluator = ? ORDER BY created_at"), (evaluator,))
-        return [Label(*r) for r in rows]
+        return [Label(*r[:-1], value=self._decode(r[-1])) for r in rows]
 
     def set_accepted(self, accepted: Accepted) -> None:
         self._execute(self._q(_insert("accepted", ACCEPTED_COLUMNS,
