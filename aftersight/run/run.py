@@ -149,7 +149,8 @@ class Run:
             return
         try:
             self._db.submit_run(self._run_row(store.read_meta(self.dir), summary, status))
-            if not self._db.flush(constants.DB_FINAL_FLUSH_SEC):
+            if not self._db.flush_run(self.run_id, constants.DB_FINAL_FLUSH_SEC) \
+                    and self._db.healthy:
                 log_error("database writer did not finish within "
                           f"{constants.DB_FINAL_FLUSH_SEC:g}s; some events may be missing")
         except Exception as exc:  # noqa: BLE001

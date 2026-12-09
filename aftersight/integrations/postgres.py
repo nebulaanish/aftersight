@@ -28,7 +28,10 @@ class PostgresStore:
     def __init__(self, conninfo: str):
         if not _AVAILABLE:
             raise ImportError(INSTALL_HINT)
-        self._conn = psycopg.connect(conninfo, autocommit=True)
+        # Bounded connect, and keepalives so a half-open connection is noticed
+        # instead of hanging the writer thread.
+        self._conn = psycopg.connect(conninfo, autocommit=True, connect_timeout=5,
+                                     keepalives=1, keepalives_idle=30)
         self._lock = threading.Lock()
 
     @classmethod

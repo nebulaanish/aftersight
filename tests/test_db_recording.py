@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+import contextlib
+import io
 import os
 import sys
 import tempfile
@@ -12,6 +14,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 import aftersight
 from aftersight import cli, constants
 from aftersight.db.setup import open_store
+from aftersight.db.writer import get_writer
 from aftersight.run import api
 from aftersight.writers.trace import read_events
 
@@ -23,6 +26,7 @@ def _record(tmp: str):
     with aftersight.span("step"):
         pass
     run.finalize("ok")
+    get_writer(url).flush()  # what process exit does; finalize may not wait
     return run, open_store(url)
 
 
@@ -55,6 +59,17 @@ def test_db_setup_noUrl_exitsTwo():
     finally:
         if saved is not None:
             os.environ[constants.ENV_DB] = saved
+
+
+def test_log_error_afterStartHooksLogging_stillReachesStderr():
+    from aftersight.utils import log_error
+    with tempfile.TemporaryDirectory() as tmp:
+        api._run.set(None)
+        with aftersight.start(root=tmp, quiet=True):
+            err = io.StringIO()
+            with contextlib.redirect_stderr(err):
+                log_error("database writer did not finish")
+        assert "database writer did not finish" in err.getvalue()
 
 
 def demo() -> None:
