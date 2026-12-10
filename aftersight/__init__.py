@@ -20,4 +20,4 @@ from aftersight.run.api import (
 )
 
 __all__ = ["start", "span", "trace", "log", "current", "artifact_dir", "evaluator", "Score"]
-__version__ = "0.1.1"
+__version__ = "0.1.2"

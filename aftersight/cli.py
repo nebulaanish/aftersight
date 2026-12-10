@@ -1,12 +1,3 @@
-"""A few commands. Anything else `rg` and `jq` already do better.
-
-    aftersight run python my_agent.py     # record, no code change
-    aftersight skill                      # teach your coding agent to read it
-    aftersight db setup                   # create the tables in AFTERSIGHT_DB
-    aftersight pull <run_id>              # a production run, as plain files
-    aftersight eval ...                   # sets, evaluators, labels, drift check
-"""
-
 from __future__ import annotations
 
 import argparse
