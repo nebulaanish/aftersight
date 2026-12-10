@@ -73,7 +73,11 @@ def summarise(events: list[Event]) -> dict:
             by_agent[event.name or "-"]["cost_usd"] = event.payload["cost_usd"]
 
     active = sum(max(ts) - min(ts) for ts in spans.values())
-    status = last.status if last.type == EventType.RUN_END else "crashed"
+    # Not simply the last event: a span reported from a background thread can
+    # land after run.end, and that run still ended.
+    end = next((e for e in reversed(events) if e.attempt == last.attempt
+                and e.type == EventType.RUN_END), None)
+    status = end.status if end else "crashed"
     return {
         "run_id": first.run_id,
         "session_id": start.get("session_id"),

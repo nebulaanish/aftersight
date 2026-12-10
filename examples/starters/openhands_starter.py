@@ -1,7 +1,7 @@
 """aftersight + the OpenHands SDK, in one file.
 
     pip install aftersight openhands-sdk openhands-tools
-    export LLM_API_KEY=sk-...
+    export LLM_API_KEY=sk-or-...   # an OpenRouter key
     python openhands_starter.py
 
 OpenHands emits no OpenTelemetry itself, but its model calls go through
@@ -18,28 +18,35 @@ trace.
 import logging
 import os
 
-import aftersight
 import litellm
 from aftersight.integrations.openhands import record_tools
 from openhands.sdk import LLM, Agent, Conversation, Tool
 from openhands.tools.file_editor import FileEditorTool
 from pydantic import SecretStr
 
+import aftersight
+
 
 def main() -> None:
-    with aftersight.start(framework="openhands", model="gpt-4o-mini",
-                          log_level=logging.INFO) as run:
+    with aftersight.start(
+        framework="openhands", model="minimax/minimax-m3", log_level=logging.INFO
+    ) as run:
         litellm.callbacks = ["otel"]
-        llm = LLM(model="gpt-4o-mini", usage_id="starter",
-                  api_key=SecretStr(os.environ["LLM_API_KEY"]))
+        llm = LLM(
+            model="openrouter/minimax/minimax-m3",
+            usage_id="starter",
+            api_key=SecretStr(os.environ["LLM_API_KEY"]),
+        )
         agent = Agent(llm=llm, tools=[Tool(name=FileEditorTool.name)])
 
         with aftersight.span("openhands", kind="agent"):
             # Absolute, because the file editor rejects relative paths and the
             # agent is told this path as its working directory.
-            conversation = Conversation(agent=agent,
-                                        workspace=os.path.abspath("workspace"),
-                                        callbacks=[record_tools])
+            conversation = Conversation(
+                agent=agent,
+                workspace=os.path.abspath("workspace"),
+                callbacks=[record_tools],
+            )
             conversation.send_message("Write hello.txt containing the word hello.")
             conversation.run()
 

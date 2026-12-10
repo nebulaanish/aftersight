@@ -82,8 +82,8 @@ def render(events: list[Event], summary: dict) -> str:
         lines += ["", f"task: {task}"]
 
     for attempt, group in sorted(attempts.items()):
-        ended = group[-1]
-        outcome = ended.status if ended.type == EventType.RUN_END else "crashed (no run.end)"
+        ended = next((e for e in group if e.type == EventType.RUN_END), None)
+        outcome = ended.status if ended else "crashed (no run.end)"
         lines += ["", f"---- attempt {attempt} · {_clock(group[0].ts)} → "
                       f"{_clock(group[-1].ts)} · {outcome} ----"]
         lines += [rows[e.seq] for e in group if e.seq in rows]

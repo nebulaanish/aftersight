@@ -105,6 +105,16 @@ def test_run_end_carries_the_run_total():
         assert end.dur_ms is not None
 
 
+def test_summarise_spanAfterRunEnd_keepsRunEndStatus():
+    """LiteLLM reports spans from a background thread, so one can land while\n    finalize() is between writing run.end and summarising."""
+    from aftersight.writers import analytics
+    with tempfile.TemporaryDirectory() as tmp:
+        run = _fresh(Path(tmp))
+        run.sink.emit("run.end", status="ok")
+        run.sink.emit("agent.start", "late_span")
+        assert analytics.summarise(list(read_events(Path(run.dir))))["status"] == "ok"
+
+
 def test_resume_continues_the_same_folder_and_sequence():
     with tempfile.TemporaryDirectory() as tmp:
         first = _produce(Path(tmp), session="sess-1")
