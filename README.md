@@ -121,14 +121,81 @@ comparison.
 
 ## Local by default
 
-Aftersight itself makes no network requests and does not upload telemetry.
-Payload redaction is enabled by default, and the run folder is added to
-`.gitignore` when it is first created.
+Aftersight itself makes no network requests and does not upload telemetry,
+unless you point it at a database of your own (below). Payload redaction is
+enabled by default, and the run folder is added to `.gitignore` when it is
+first created.
 
 If the application already has an OpenTelemetry exporter, that exporter may
-still send its own spans. Aftersight can run in production, but local disk can
-disappear with an ephemeral, replaced or failed host, so it should not be the
-only durable production record.
+still send its own spans.
+
+## Production
+
+Local disk disappears with an ephemeral or replaced host, so production runs
+go to a database you own. A team points every service at the same one.
+
+```bash
+pip install "aftersight[postgres]"
+export AFTERSIGHT_DB=postgresql://user:pass@host/db
+aftersight db setup              # once: creates the "aftersight" schema
+```
+
+With `AFTERSIGHT_DB` set, every run is also written to the database from a
+background thread. A slow or unreachable database never blocks or breaks the
+app: events are dropped and counted instead. Set `AFTERSIGHT_SERVICE` to tell
+services apart. `sqlite:///path/to/file.db` works too, for trying it on one
+machine.
+
+To debug a production run, bring it back as plain files and hand it to your
+coding agent like any other run:
+
+```bash
+aftersight pull <run_id>         # or: aftersight pull --failed --since 24h
+```
+
+## Evals
+
+Evals are built from production runs in the database, and a person stays in
+the loop so an evaluator cannot quietly drift from what people think is right.
+
+```bash
+aftersight eval propose smoke                    # failed, slow, costly or new-task runs
+aftersight eval add smoke <run_id>...
+aftersight eval column smoke <run_id> difficulty=hard
+aftersight eval run smoke                        # every evaluator in evals/
+aftersight eval label <run_id> claimed_success disagree
+aftersight eval pivot smoke --by difficulty
+aftersight eval check claimed_success            # exit 1 if it agrees with people less
+```
+
+An evaluator is a Python function or a judge prompt in `evals/`:
+
+```python
+# evals/no_errors.py
+import aftersight
+
+@aftersight.evaluator
+def no_errors(case, run):
+    return aftersight.Score(run.meta["errors"] == 0)
+```
+
+```markdown
+<!-- evals/claimed_success.md -->
+---
+name: claimed_success
+---
+Fail if the agent says it did something the run shows it did not do.
+```
+
+Judges run on what you already have: your Claude Code login (`--via claude`),
+your Codex login (`--via codex`), or any OpenAI-compatible endpoint
+(`--via api` with `AFTERSIGHT_JUDGE_API_KEY` and `AFTERSIGHT_JUDGE_MODEL`).
+aftersight never reads either CLI's credentials.
+
+A model can suggest column values (`eval suggest`), but they stay suggestions
+until a person runs `eval accept`; pivots only group by accepted values. Every
+change to an evaluator, or to the model judging with it, is a new version, and
+`eval check` scores it against the human labels next to the accepted one.
 
 ## Documentation
 

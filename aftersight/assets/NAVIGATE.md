@@ -117,6 +117,20 @@ are never reused. An attempt that died without `run.end` is marked
 `---- attempt N ended ... without run.end ----`, which is how you tell a crash
 from a clean failure.
 
+## Production runs
+
+Runs recorded in production live in a database, not here. Bring one in with
+`aftersight pull <run_id>` (or `aftersight pull --failed --since 24h`); it
+lands in `runs/<run_id>/` and reads exactly like a local run. Its attempt
+banner shows `pid 0`, and its `meta.json` has `"source": "database"`.
+
+## Evals
+
+Eval sets, verdicts and human labels live in the database too. Read them as
+text with `aftersight eval show <set> [run_id]` and
+`aftersight eval pivot <set> --by <column>`; a verdict's evidence is a list of
+`#seq` anchors into the pulled run.
+
 ## When you are looking for a systemic problem
 
 Do not read one run. Aggregate first:

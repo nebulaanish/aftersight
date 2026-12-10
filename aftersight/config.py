@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import logging
 import os
+import sys
 from dataclasses import dataclass, replace
 from pathlib import Path
 
@@ -20,6 +21,8 @@ class Config:
     log_level: int = logging.WARNING
     redact: bool = True
     quiet: bool = False
+    db: str | None = None
+    service: str | None = None
 
 
 def _env_bool(name: str, default: bool) -> bool:
@@ -52,6 +55,8 @@ def load(**overrides) -> Config:
         capture_logging=_env_bool(constants.ENV_LOGGING, True),
         redact=_env_bool(constants.ENV_REDACT, True),
         quiet=_env_bool(constants.ENV_QUIET, False),
+        db=os.environ.get(constants.ENV_DB) or None,
+        service=os.environ.get(constants.ENV_SERVICE) or Path(sys.argv[0]).stem or "python",
     )
     known = {f for f in Config.__dataclass_fields__}
     clean = {k: v for k, v in overrides.items() if k in known and v is not None}

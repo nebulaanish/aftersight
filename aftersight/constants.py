@@ -129,3 +129,35 @@ INSTRUMENTORS = [
     ("openinference.instrumentation.openai_agents", "OpenAIAgentsInstrumentor", "openai-agents"),
     ("openinference.instrumentation.smolagents", "SmolagentsInstrumentor", "smolagents"),
 ]
+
+# Database store. One schema in Postgres, one file in SQLite; the tables are a
+# published contract like the run folder.
+ENV_DB = "AFTERSIGHT_DB"
+ENV_SERVICE = "AFTERSIGHT_SERVICE"
+DB_SCHEMA = "aftersight"
+SCHEMA_VERSION = 1
+SQLITE_PREFIX = "sqlite:///"
+POSTGRES_PREFIXES = ("postgresql://", "postgres://")
+
+# Background database writer. Bounded so a dead database costs telemetry,
+# never memory or request latency.
+DB_QUEUE_MAX = 10_000
+DB_BATCH_EVENTS = 500
+DB_FLUSH_SEC = 1.0
+DB_RETRY_START_SEC = 0.5
+DB_RETRY_MAX_SEC = 30.0
+DB_FINAL_FLUSH_SEC = 5.0
+DB_DROP_WARN_EVERY_SEC = 60.0
+
+# Evals. Judges run on what the user already has: their claude or codex login,
+# or an OpenAI-compatible endpoint.
+ENV_EVALS_DIR = "AFTERSIGHT_EVALS_DIR"
+DEFAULT_EVALS_DIR = "evals"
+ENV_JUDGE_BASE_URL = "AFTERSIGHT_JUDGE_BASE_URL"
+ENV_JUDGE_API_KEY = "AFTERSIGHT_JUDGE_API_KEY"
+ENV_JUDGE_MODEL = "AFTERSIGHT_JUDGE_MODEL"
+DEFAULT_JUDGE_BASE_URL = "https://openrouter.ai/api/v1"
+JUDGE_MAX_CHARS = 120_000
+JUDGE_TIMEOUT_SEC = 600
+ENV_AUTHOR = "AFTERSIGHT_AUTHOR"
+EVAL_MIN_TRUTH = 10
