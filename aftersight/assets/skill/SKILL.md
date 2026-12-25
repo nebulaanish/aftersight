@@ -19,6 +19,9 @@ scheme and a set of verified `rg`/`jq` recipes.
 3. `.runs/runs/<run_id>/agent.logs` at that anchor has the exact prompt,
    completion, tool arguments or traceback.
 
+Production runs live in a database: bring one here with
+`aftersight pull <run_id>`. Eval verdicts and labels: `aftersight eval show <set>`.
+
 ## Rules that keep answers correct
 
 - Aggregate before you read. One run shows an incident; `runs/*/trace.jsonl`

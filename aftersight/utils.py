@@ -7,7 +7,18 @@ from typing import Any
 
 from aftersight.constants import REDACTION_MASK, SECRET_PATTERNS
 
+class _Stderr(logging.Handler):
+    """Looks up sys.stderr on every record, so redirection is honoured."""
+
+    def emit(self, record: logging.LogRecord) -> None:
+        print(f"aftersight: {record.getMessage()}", file=sys.stderr)
+
+
+# Its own handler: once the logging bridge sits on the root logger, Python's
+# last-resort handler goes quiet, and our warnings would reach no one.
 _logger = logging.getLogger("aftersight")
+_logger.addHandler(_Stderr(logging.WARNING))
+_logger.propagate = False
 _compiled = [re.compile(pattern) for pattern in SECRET_PATTERNS]
 
 
